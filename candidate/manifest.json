@@ -1,0 +1,1 @@
+{"schema":1,"connector":"synthetic","revision":1,"origin":"https://fixture.example","operations":[{"id":"status","method":"GET","path":"/v1/status","argument":"none","output":{"state":"string"}},{"id":"item","method":"GET","path":"/v1/items/{id}","argument":"id","output":{"id":"string","state":"string"}}]}

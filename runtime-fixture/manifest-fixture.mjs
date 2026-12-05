@@ -1,0 +1,2 @@
+export const manifestBytes="{\"schema\":1,\"connector\":\"synthetic\",\"revision\":1,\"origin\":\"https://fixture.example\",\"operations\":[{\"id\":\"status\",\"method\":\"GET\",\"path\":\"/v1/status\",\"argument\":\"none\",\"output\":{\"state\":\"string\"}},{\"id\":\"item\",\"method\":\"GET\",\"path\":\"/v1/items/{id}\",\"argument\":\"id\",\"output\":{\"id\":\"string\",\"state\":\"string\"}}]}\n";
+export const approvedDigest="8780fb2713a11c9ec6dd20e5e671a130ccb620e8df1e736873fede0f3271a30e";

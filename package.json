@@ -1,0 +1,10 @@
+{
+  "name": "ldw-integrations-core",
+  "version": "0.2.0-pre1.4",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test candidate/*.test.mjs runtime-fixture/json-harness-local.test.mjs"
+  },
+  "engines": { "node": ">=22.16.0" }
+}
