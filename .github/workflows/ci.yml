@@ -1,0 +1,106 @@
+name: Public Core CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-core-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node LTS
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify source and dependency boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          node --input-type=module -e 'import fs from "node:fs"; const p=JSON.parse(fs.readFileSync("package.json","utf8")); if(p.private!==true || ["dependencies","devDependencies","optionalDependencies","peerDependencies"].some(k=>Object.keys(p[k]||{}).length)) process.exit(1)'
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import PurePosixPath
+          allowed = {".gitignore", "README.md", "package.json", "first.capnp", "restart.capnp", ".github/workflows/ci.yml"}
+          for record in subprocess.check_output(["git", "ls-files", "--stage", "-z"]).split(b"\0"):
+              if not record:
+                  continue
+              meta, raw = record.split(b"\t", 1)
+              mode, _, stage = meta.split()
+              path = raw.decode("utf-8")
+              parts = PurePosixPath(path).parts
+              assert mode == b"100644" and stage == b"0", "Unexpected tracked mode or stage"
+              assert path in allowed or (len(parts) == 2 and parts[0] in {"candidate", "runtime-fixture"} and PurePosixPath(path).suffix in {".mjs", ".json"}), "Unexpected tracked file class"
+          PY
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          find candidate runtime-fixture -type f -name '*.mjs' -print0 | xargs -0 -n 1 node --check
+      - name: Run deterministic tests
+        run: npm test
+      - name: Run pinned actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          dest="$RUNNER_TEMP/actionlint-bin"
+          curl -fsSL --connect-timeout 10 --max-time 90 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          mkdir -p "$dest"
+          tar -xzf "$archive" -C "$dest"
+          "$dest/actionlint" -color
+      - name: Check patch whitespace
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BASE_SHA" ]]; then
+            git diff --check "$BASE_SHA"...HEAD
+          else
+            git diff-tree --check -r --root HEAD
+          fi
+
+  secrets:
+    name: Secret Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact source and reachable history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan reachable history with pinned Betterleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/betterleaks.tar.gz"
+          dest="$RUNNER_TEMP/betterleaks-bin"
+          curl -fsSL --connect-timeout 10 --max-time 90 https://github.com/betterleaks/betterleaks/releases/download/v1.8.1/betterleaks_1.8.1_linux_x64.tar.gz -o "$archive"
+          echo "efa407244e1ea8e35f582b8a42becdeac08bdead04f68eb752adda722d583c2a  $archive" | sha256sum -c -
+          mkdir -p "$dest"
+          tar -xzf "$archive" -C "$dest"
+          bin="$(find "$dest" -type f -name betterleaks -print -quit)"
+          test -n "$bin"
+          chmod +x "$bin"
+          "$bin" git . --log-opts="HEAD" --redact --no-banner --no-color
